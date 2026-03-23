@@ -1,117 +1,107 @@
 import streamlit as st
 import yt_dlp
-import os
 from pathlib import Path
 
-st.set_page_config(page_title="yt-dlp Downloader", layout="centered")
+st.set_page_config(page_title="Downloader")
 
-st.title("yt-dlp Streamlit Downloader")
+st.title("Video Downloader")
 
-url = st.text_input("動画 or プレイリスト URL")
+url = st.text_input("URL")
 
-col1,col2 = st.columns(2)
-
-with col1:
-    format_type = st.selectbox(
-        "形式",
-        ["video (mp4)", "audio (mp3)"]
-    )
-
-with col2:
-    resolution = st.selectbox(
-        "解像度",
-        ["best", "1080p (Full HD)", "720p", "480p"]
-    )
-
-download_sub = st.checkbox("字幕をダウンロード")
-download_thumb = st.checkbox("サムネ保存")
-
-save_dir = st.text_input(
-    "保存フォルダ",
-    "downloads"
+format_type = st.selectbox(
+    "形式",
+    ["mp4 (video)", "mp3 (audio)"]
 )
 
-filename_template = st.text_input(
-    "ファイル名テンプレ",
-    "%(title)s"
+resolution = st.selectbox(
+    "画質",
+    ["Full HD 1080p","720p","480p","best"]
 )
 
-progress_bar = st.progress(0)
-status_text = st.empty()
+save_dir = "downloads"
 
-def progress_hook(d):
+Path(save_dir).mkdir(exist_ok=True)
+
+progress = st.progress(0)
+status = st.empty()
+
+def hook(d):
     if d["status"] == "downloading":
-        if "total_bytes" in d and d["total_bytes"] != 0:
-            percent = d["downloaded_bytes"] / d["total_bytes"]
-            progress_bar.progress(percent)
-            status_text.text(f"{round(percent*100,1)}%")
+        if d.get("total_bytes"):
+            percent = d["downloaded_bytes"]/d["total_bytes"]
+            progress.progress(percent)
+            status.write(f"{round(percent*100,1)}%")
+
+video_preview = None
+
+if url:
+    st.divider()
+    st.subheader("取得できた動画")
+
+    try:
+        with yt_dlp.YoutubeDL({}) as ydl:
+            info = ydl.extract_info(url, download=False)
+
+            title = info.get("title")
+            thumb = info.get("thumbnail")
+
+            st.write(title)
+
+            if thumb:
+                st.image(thumb)
+
+            if "youtube.com" in url or "youtu.be" in url:
+                st.video(url)
+
+            video_preview = info
+
+    except Exception as e:
+        st.error("動画情報取得失敗")
+        st.error(e)
+
+st.divider()
 
 if st.button("Download"):
 
     if not url:
-        st.error("URL入れてね")
+        st.error("URL入れて")
         st.stop()
 
-    Path(save_dir).mkdir(parents=True, exist_ok=True)
+    if resolution == "Full HD 1080p":
+        fmt = "bestvideo[height<=1080]+bestaudio/best"
+    elif resolution == "720p":
+        fmt = "bestvideo[height<=720]+bestaudio/best"
+    elif resolution == "480p":
+        fmt = "bestvideo[height<=480]+bestaudio/best"
+    else:
+        fmt = "bestvideo+bestaudio/best"
 
-    ydl_opts = {
-        "outtmpl": f"{save_dir}/{filename_template}.%(ext)s",
-        "progress_hooks":[progress_hook],
-        "noplaylist": False,
+    opts = {
+        "outtmpl": f"{save_dir}/%(title)s.%(ext)s",
+        "progress_hooks":[hook]
     }
 
-    if resolution == "1080p (Full HD)":
-        video_format = "bestvideo[height<=1080]+bestaudio/best"
-    elif resolution == "720p":
-        video_format = "bestvideo[height<=720]+bestaudio/best"
-    elif resolution == "480p":
-        video_format = "bestvideo[height<=480]+bestaudio/best"
-    else:
-        video_format = "bestvideo+bestaudio/best"
-
-    if format_type == "audio (mp3)":
-        ydl_opts.update({
+    if format_type == "mp3 (audio)":
+        opts.update({
             "format":"bestaudio/best",
             "postprocessors":[{
                 "key":"FFmpegExtractAudio",
-                "preferredcodec":"mp3",
-                "preferredquality":"192"
+                "preferredcodec":"mp3"
             }]
         })
     else:
-        ydl_opts.update({
-            "format":video_format,
+        opts.update({
+            "format":fmt,
             "merge_output_format":"mp4"
         })
 
-    if download_sub:
-        ydl_opts.update({
-            "writesubtitles":True,
-            "subtitleslangs":["ja","en"],
-            "subtitlesformat":"srt"
-        })
-
-    if download_thumb:
-        ydl_opts.update({
-            "writethumbnail":True
-        })
-
     try:
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=False)
-
-            if "entries" in info:
-                st.write(f"{len(info['entries'])}件の動画を検出（プレイリスト）")
-
-            thumb_url = info.get("thumbnail")
-
-            if thumb_url:
-                st.image(thumb_url)
-
+        with yt_dlp.YoutubeDL(opts) as ydl:
             ydl.download([url])
 
-        progress_bar.progress(1.0)
-        st.success("完了")
+        progress.progress(1.0)
+        st.success("ダウンロード完了")
 
     except Exception as e:
-        st.error(str(e))
+        st.error("失敗")
+        st.error(e)
